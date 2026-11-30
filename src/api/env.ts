@@ -1,7 +1,9 @@
 import type { LedgerRepository } from "../data/repository";
+import type { PtaLedger } from "../data/pta";
 export type Env = {
   ASSETS: Fetcher;
   DB?: D1Database;
+  BEANBAG_DATA_SOURCE?: "pta";
   LOCAL_DEMO?: string;
   APP_ORIGIN?: string;
   ACCESS_ISSUER?: string;
@@ -20,5 +22,9 @@ export type Env = {
 export type Actor = { id: string; email: string; admin: boolean };
 export type AppContext = {
   Bindings: Env;
-  Variables: { actor: Actor; ledger: LedgerRepository; demo: boolean };
+  Variables: {
+    actor: Actor;
+    ledger: LedgerRepository | PtaLedger;
+    demo: boolean;
+  };
 };
