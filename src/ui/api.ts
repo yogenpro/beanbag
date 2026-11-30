@@ -15,6 +15,8 @@ export type Dashboard = Report & {
   coverage: Coverage[];
   illustrative: boolean;
   connectionStatus: string;
+  dataSource?: "pta";
+  publishedAt?: string;
   trend: Report["months"];
 };
 export type Detail = {

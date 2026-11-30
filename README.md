@@ -2,7 +2,7 @@
 
 A private, standalone household ledger for **two selected accounts**: joint
 checking and joint brokerage. React + TypeScript, a Hono Cloudflare Worker,
-D1/SQLite, independent Plaid authorization, and Cloudflare Access.
+D1/SQLite, a private PTA export, and Cloudflare Access.
 
 The public repository contains portable code and invented test/demo records.
 Deployment identities, household account selection, credentials, financial data,
@@ -13,7 +13,7 @@ Charts, filters and record details let you inspect saved information. Unclassifi
 entries remain excluded from income/spending with an explanatory note; there is
 no review queue, editing form, receipt entry, connection control or sync action.
 Dashboard APIs accept only GET/HEAD. “Refresh view” reloads saved data; provider
-ingestion runs separately through operator tooling or the authenticated worker.
+ingestion runs separately through the private infra import workflow.
 
 Resume implementation from [next steps](docs/next-steps.md), which records the
 verified baseline and the remaining live-data and deployment work.

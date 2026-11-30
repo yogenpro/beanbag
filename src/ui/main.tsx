@@ -554,7 +554,9 @@ function Health({
         >
           {data.illustrative
             ? "Illustrative · no bank connected"
-            : data.connectionStatus.replaceAll("_", " ")}
+            : data.dataSource === "pta"
+              ? "PTA · Nightly export"
+              : data.connectionStatus.replaceAll("_", " ")}
         </span>
         <Button onClick={refresh} disabled={loading}>
           <RefreshCw size={15} />

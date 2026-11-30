@@ -7,6 +7,7 @@ import { balanceReport } from "../accounting/balances";
 import { accountValueChange } from "../accounting/value-change";
 import { eventId } from "../accounting/types";
 import { D1Ledger } from "../data/d1";
+import { PtaLedger } from "../data/pta";
 import { demoLedger } from "../data/demo";
 import { PlaidClient, ProviderError } from "../providers/plaid/client";
 import { verifyWebhook } from "../providers/plaid/webhook";
@@ -69,6 +70,8 @@ export function createApp(options: Options = {}) {
   });
   // The only Access exception. No other URL bypasses application authentication.
   app.post("/webhooks/plaid", async (c) => {
+    if (c.env.BEANBAG_DATA_SOURCE === "pta")
+      return c.json({ error: "Plaid ingestion is retired" }, 410);
     if (!c.env.DB || !c.env.PLAID_SECRET || c.env.LOCAL_DEMO === "true")
       return c.json({ error: "Webhook unavailable" }, 503);
     const raw = await c.req.text(),
@@ -154,7 +157,13 @@ export function createApp(options: Options = {}) {
     if (demo) {
       illustration ??= demoLedger();
       c.set("ledger", illustration);
-    } else if (c.env.DB) c.set("ledger", new D1Ledger(c.env.DB));
+    } else if (c.env.DB)
+      c.set(
+        "ledger",
+        c.env.BEANBAG_DATA_SOURCE === "pta"
+          ? new PtaLedger(c.env.DB)
+          : new D1Ledger(c.env.DB),
+      );
     else
       return c.json(
         { error: "Private database binding is not configured" },
@@ -178,17 +187,46 @@ export function createApp(options: Options = {}) {
       end: c.req.query("end") ?? preset.end,
     });
     const repo = c.get("ledger");
-    const [events, accounts, coverage, snapshots, balanceHealth, historical] =
-      await Promise.all([
-        repo.events(),
-        repo.accounts(),
-        repo.coverage(),
-        repo.balanceSnapshots(),
-        repo.balanceHealth(),
-        repo.accountValueHistory(),
-      ]);
+    const {
+      publishedAt,
+      events,
+      accounts,
+      coverage,
+      snapshots,
+      balanceHealth,
+      historical,
+    } =
+      repo instanceof PtaLedger
+        ? await repo.reportData()
+        : await Promise.all([
+            repo.events(),
+            repo.accounts(),
+            repo.coverage(),
+            repo.balanceSnapshots(),
+            repo.balanceHealth(),
+            repo.accountValueHistory(),
+          ]).then(
+            ([
+              events,
+              accounts,
+              coverage,
+              snapshots,
+              balanceHealth,
+              historical,
+            ]) => ({
+              publishedAt: null,
+              events,
+              accounts,
+              coverage,
+              snapshots,
+              balanceHealth,
+              historical,
+            }),
+          );
+    if (repo instanceof PtaLedger && !publishedAt)
+      return c.json({ error: "The first PTA import is pending" }, 503);
     const connection =
-      !c.get("demo") && c.env.DB
+      !c.get("demo") && !(repo instanceof PtaLedger) && c.env.DB
         ? await c.env.DB.prepare(
             "SELECT status FROM plaid_connections LIMIT 1",
           ).first<{ status: string }>()
@@ -237,14 +275,23 @@ export function createApp(options: Options = {}) {
       },
       coverage,
       illustrative: c.get("demo"),
+      ...(publishedAt ? { dataSource: "pta", publishedAt } : {}),
       connectionStatus: c.get("demo")
         ? "illustrative"
-        : (connection?.status ?? "not_connected"),
+        : publishedAt
+          ? "connected"
+          : (connection?.status ?? "not_connected"),
     });
   });
   app.get("/api/events/:id", async (c) => {
     const repo = c.get("ledger"),
       id = c.req.param("id");
+    if (repo instanceof PtaLedger) {
+      const record = await repo.record(id);
+      return record
+        ? c.json(record)
+        : c.json({ error: "Record not found" }, 404);
+    }
     const source = (await repo.sources()).find((s) => eventId(s) === id);
     if (!source) return c.json({ error: "Record not found" }, 404);
     return c.json({

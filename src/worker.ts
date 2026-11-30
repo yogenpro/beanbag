@@ -6,7 +6,13 @@ import { SyncService } from "./providers/plaid/sync";
 import { collectBalances } from "./providers/plaid/balances";
 
 export async function runSync(env: Env, scheduled = false): Promise<void> {
-  if (!env.DB || !env.TOKEN_ENCRYPTION_KEY || env.LOCAL_DEMO === "true") return;
+  if (
+    env.BEANBAG_DATA_SOURCE === "pta" ||
+    !env.DB ||
+    !env.TOKEN_ENCRYPTION_KEY ||
+    env.LOCAL_DEMO === "true"
+  )
+    return;
   const connection = await env.DB.prepare(
     "SELECT id,encrypted_token,status FROM plaid_connections LIMIT 1",
   ).first<{ id: string; encrypted_token: string; status: string }>();
