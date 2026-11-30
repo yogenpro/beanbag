@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/api/app";
 import { projectPta, type PtaSeed } from "../src/pta/project";
 import { runSync } from "../src/worker";
+import type { Dashboard, Detail } from "../src/ui/api";
 import { sqliteD1 } from "./sqlite-d1";
 
 const when = "2026-11-29T20:00:00Z";
@@ -116,18 +117,20 @@ describe("PTA-backed reports", () => {
       env,
     );
     expect(response.status).toBe(200);
-    const view = await response.json();
+    const view = (await response.json()) as Dashboard;
     expect(view.dataSource).toBe("pta");
     expect(view.totals.cashSpending).toBe(1550);
     expect(view.records).toHaveLength(1);
-    expect(view.balances.latest.netWorthCents).toBeNull();
+    expect(view.balances.latest?.netWorthCents).toBeNull();
     const detail = await app.request(
       "https://example.test/api/events/" + view.records[0].id,
       {},
       env,
     );
     expect(detail.status).toBe(200);
-    expect((await detail.json()).event.category).toBe("Credit-card payments");
+    expect(((await detail.json()) as Detail).event.category).toBe(
+      "Credit-card payments",
+    );
     const webhook = await app.request(
       "https://example.test/webhooks/plaid",
       { method: "POST" },
