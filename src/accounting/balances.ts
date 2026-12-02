@@ -1,7 +1,7 @@
 import { pacificToday, type Period } from "./dates";
 import { sumCents } from "./money";
 import type { Account, Coverage, FinancialEvent } from "./types";
-import type { HistoricalValue } from "./history";
+import { hasEstimatedBalance, type HistoricalValue } from "./history";
 import { accountValueChange } from "./value-change";
 
 // Balance observations are independent of receipt valuations and financial events.
@@ -115,7 +115,13 @@ export function balanceReport(
     .map((s) => balancePoint(s, accounts));
   const daily = new Map<string, BalancePoint>();
   const imports = new Map<string, Map<string, HistoricalValue>>();
-  const priority = { institution_export: 3, plaid_assets: 2, reconstructed: 1 };
+  const priority = {
+    institution_export: 5,
+    pta_observation: 4,
+    plaid_assets: 3,
+    reconstructed: 2,
+    cash_replay: 1,
+  };
   for (const value of historical.filter((v) =>
     accounts.some((a) => a.id === v.accountId),
   )) {
@@ -132,9 +138,16 @@ export function balanceReport(
   }
   const importedPoints: BalancePoint[] = [];
   for (const [date, values] of imports) {
-    if (accounts.length !== 2 || !accounts.every((a) => values.has(a.id)))
+    if (accounts.length !== 2) continue;
+    const rows = accounts.flatMap((a) => values.get(a.id) ?? []);
+    if (
+      rows.length !== 2 &&
+      !rows.some(
+        (row) =>
+          row.method === "cash_replay" || row.method === "pta_observation",
+      )
+    )
       continue;
-    const rows = accounts.map((a) => values.get(a.id)!);
     const point = balancePoint(
       {
         capturedAt: rows
@@ -161,19 +174,67 @@ export function balanceReport(
     (a, b) =>
       a.date.localeCompare(b.date) || a.capturedAt.localeCompare(b.capturedAt),
   );
-  const latest = combined.at(-1) ?? null;
-  for (const point of combined) daily.set(point.date, point);
+  for (const point of combined) {
+    const previous = daily.get(point.date);
+    if (previous && point.accounts.length < previous.accounts.length) continue;
+    if (
+      previous &&
+      hasEstimatedBalance(point.historyMethods) &&
+      !hasEstimatedBalance(previous.historyMethods) &&
+      previous.netWorthCents !== null
+    )
+      continue;
+    if (
+      previous &&
+      previous.netWorthCents !== null &&
+      point.netWorthCents === null &&
+      hasEstimatedBalance(previous.historyMethods)
+    )
+      continue;
+    daily.set(point.date, point);
+  }
   const allDays = [...daily.values()].sort((a, b) =>
     a.date.localeCompare(b.date),
   );
+  const latest =
+    allDays
+      .filter((point) => point.accounts.length === accounts.length)
+      .at(-1) ??
+    allDays.at(-1) ??
+    null;
+  const checking = accounts.find((a) => a.role === "joint_checking");
+  const dailyCloses = allDays.map((point) => {
+    const cash = checking && imports.get(point.date)?.get(checking.id);
+    // Archived snapshots retain their original observation. The historical chart
+    // uses a reconciled closing cash value when that observation was intraday.
+    if (cash?.method !== "cash_replay" || point.historyMethods) return point;
+    return balancePoint(
+      {
+        ...point,
+        asOfDate: point.date,
+        historyMethods: [cash.method],
+        provider: [point.provider, cash.source].join(" + "),
+        accounts: point.accounts.map((a) =>
+          a.accountId === cash.accountId
+            ? {
+                ...a,
+                currentCents: cash.assetsCents,
+                netValueCents: cash.netValueCents,
+              }
+            : a,
+        ),
+      },
+      accounts,
+    );
+  });
   return {
     latest,
-    history: allDays.filter(
+    history: dailyCloses.filter(
       (p) => p.date >= period.start && p.date <= period.end,
     ),
     change: flows
       ? accountValueChange(
-          allDays,
+          dailyCloses,
           flows.events,
           accounts,
           flows.coverage,

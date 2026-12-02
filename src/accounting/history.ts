@@ -2,7 +2,12 @@ export type HistoricalValue = {
   accountId: string;
   date: string;
   calculatedAt: string;
-  method: "plaid_assets" | "institution_export" | "reconstructed";
+  method:
+    | "plaid_assets"
+    | "institution_export"
+    | "reconstructed"
+    | "pta_observation"
+    | "cash_replay";
   netValueCents: number | null;
   assetsCents: number | null;
   borrowingCents: number | null;
@@ -14,6 +19,14 @@ export type HistoricalValue = {
     evidenceSha256: string;
   };
 };
+
+export function hasEstimatedBalance(methods?: HistoricalValue["method"][]) {
+  return (
+    methods?.some(
+      (method) => method === "reconstructed" || method === "cash_replay",
+    ) ?? false
+  );
+}
 import { validDate } from "./dates";
 import type { Account } from "./types";
 
