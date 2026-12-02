@@ -137,8 +137,8 @@ export function ValueChangeBreakdown({ data }: { data: ValueChange | null }) {
             </p>
             {(data.estimatedBalances || twr?.usesReconstructedValues) && (
               <p className="help">
-                This comparison uses a reconstructed balance with the same-day
-                settlement assumption.
+                This comparison uses a replayed checking balance or a brokerage
+                estimate based on same-day settlement.
               </p>
             )}
           </details>

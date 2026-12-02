@@ -16,6 +16,7 @@ import {
   normalizeBank,
   normalizeInvestment,
 } from "../providers/plaid/normalize";
+import { replayCheckingHistory } from "./checking-history";
 
 const role = z.enum(["checking", "brokerage"]);
 type Role = z.infer<typeof role>;
@@ -87,7 +88,7 @@ const feed = z.object({
 const exportSchema = z.object({
   schemaVersion: z.literal(1),
   coverage: z.object({
-    checking: feed,
+    checking: feed.extend({ providerStatus: z.string().nullable().optional() }),
     brokerage: z.object({
       activity: feed.extend({
         queriedWindow: z.object({ start_date: day, end_date: day }).optional(),
@@ -497,11 +498,32 @@ export async function projectPta(
     string,
     { capturedAt: string; accounts: AccountBalance[] }
   >();
+  const checkingAnchors = new Map<string, number>();
+  const history = seed.history.filter(
+    (row) => row.method !== "pta_observation" && row.method !== "cash_replay",
+  );
+  for (const row of history)
+    if (
+      row.accountId === checking.id &&
+      row.method === "institution_export" &&
+      row.netValueCents !== null
+    )
+      checkingAnchors.set(row.date, row.netValueCents);
   for (const [, row] of entries) {
     if (row.kind !== "balance") continue;
     const currentCents = row.current !== null ? cents(row.current) : null;
     const margin = row.marginLoan !== null ? cents(row.marginLoan) : null;
     if (margin !== null && margin < 0) throw new Error("Invalid PTA borrowing");
+    if (
+      row.account === "checking" &&
+      row.currency === "USD" &&
+      currentCents !== null &&
+      (!row.institutionAsOf ||
+        (Number.isFinite(Date.parse(row.institutionAsOf)) &&
+          pacificToday(new Date(row.institutionAsOf)) === row.date)) &&
+      !checkingAnchors.has(row.date)
+    )
+      checkingAnchors.set(row.date, currentCents);
     const bucket = balances.get(row.date) ?? {
       capturedAt: row.observedAt,
       accounts: [],
@@ -526,7 +548,25 @@ export async function projectPta(
   }
   const snapshots: BalanceSnapshot[] = [...seed.balances];
   for (const [asOfDate, value] of balances) {
-    if (new Set(value.accounts.map((a) => a.accountId)).size !== 2) continue;
+    if (new Set(value.accounts.map((a) => a.accountId)).size !== 2) {
+      const [balance] = value.accounts;
+      if (balance.currency === "USD" && balance.currentCents !== null) {
+        const loan = balance.marginLoanCents;
+        history.push({
+          accountId: balance.accountId,
+          date: asOfDate,
+          calculatedAt: value.capturedAt,
+          method: "pta_observation",
+          netValueCents:
+            balance.netValueCents ??
+            (loan === null ? null : balance.currentCents - loan),
+          assetsCents: balance.currentCents,
+          borrowingCents: loan,
+          source: "PTA nightly export",
+        });
+      }
+      continue;
+    }
     const alreadyNet = value.accounts.some(
       (a) => a.netValueCents !== undefined,
     );
@@ -538,13 +578,75 @@ export async function projectPta(
     }
     snapshots.push({ ...value, asOfDate, provider: "PTA nightly export" });
   }
+  const checkingFeed = coverage.checking;
+  if (
+    checkingFeed.providerStatus === "HISTORICAL_UPDATE_COMPLETE" &&
+    checkingFeed.lastSuccessAt &&
+    !checkingFeed.error
+  ) {
+    const through =
+      checkingFeed.completeThrough ??
+      pacificToday(new Date(checkingFeed.lastSuccessAt));
+    const posted = provider.flatMap(({ row }) =>
+      row.kind === "checking_transaction" && row.status === "posted"
+        ? [
+            {
+              date: row.date,
+              outflowCents:
+                row.currency === "USD" && row.amount !== null
+                  ? cents(row.amount)
+                  : null,
+            },
+          ]
+        : [],
+    );
+    const anchors = [...checkingAnchors]
+      .filter(([date]) => date <= through)
+      .map(([date, cents]) => ({ date, cents }));
+    const savedDates = new Set(
+      history
+        .filter((row) => row.accountId === checking.id)
+        .map((row) => row.date),
+    );
+    for (const [date, balance] of balances)
+      if (
+        balance.accounts.some(
+          (a) =>
+            a.accountId === checking.id &&
+            a.currency === "USD" &&
+            a.currentCents !== null,
+        )
+      )
+        savedDates.add(date);
+    const archivedCash = new Map<string, number>();
+    for (const balance of seed.balances) {
+      const cash = balance.accounts.find((a) => a.accountId === checking.id);
+      if (cash?.currency !== "USD" || cash.currentCents === null) continue;
+      const date =
+        balance.asOfDate ?? pacificToday(new Date(balance.capturedAt));
+      archivedCash.set(date, cash.currentCents);
+    }
+    for (const { date, cents } of replayCheckingHistory(anchors, posted)) {
+      if (savedDates.has(date) || archivedCash.get(date) === cents) continue;
+      history.push({
+        accountId: checking.id,
+        date,
+        calculatedAt: checkingFeed.lastSuccessAt,
+        method: "cash_replay",
+        netValueCents: cents,
+        assetsCents: cents,
+        borrowingCents: 0,
+        source: "PTA posted checking activity",
+      });
+    }
+  }
   const rows: Row[] = [];
   function add(section: string, key: string, input: unknown) {
     const value = JSON.stringify(input);
     rows.push({ section, key, value, digest: digest(value) });
   }
   seed.accounts.forEach((account) => add("account", account.role, account));
-  seed.history.forEach((item) =>
+  history.forEach((item) =>
     add("history", [item.accountId, item.date, item.method].join(":"), item),
   );
   snapshots.forEach((item) => add("balance", item.capturedAt, item));
