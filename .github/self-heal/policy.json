@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "service": "beanbag",
+  "service_aliases": [
+    "beanbag-pta"
+  ],
+  "autonomy_mode": "pr-only",
+  "max_files": 4,
+  "max_file_bytes": 131072,
+  "max_proposal_bytes": 262144,
+  "allowed_paths": [
+    "src/providers/plaid/normalize.ts",
+    "src/providers/plaid/balances.ts",
+    "src/providers/plaid/history.ts",
+    "src/providers/prices/*.ts",
+    "src/pta/*.ts",
+    "src/ui/**",
+    "tests/*.test.ts",
+    "tests/*.test.tsx"
+  ],
+  "forbidden_paths": [
+    "migrations/**",
+    "src/api/**",
+    "src/accounting/**",
+    "src/data/**",
+    "src/local/**",
+    "src/providers/plaid/secrets.ts",
+    "src/providers/plaid/webhook.ts",
+    "src/providers/plaid/client.ts",
+    "src/providers/plaid/sync.ts",
+    "src/worker.ts",
+    "scripts/**",
+    "tests/security.test.ts",
+    "tests/privacy.test.ts",
+    "tests/deployment.test.ts",
+    "wrangler.jsonc",
+    "package.json",
+    "package-lock.json",
+    ".github/**"
+  ],
+  "require_new_test_patterns": [
+    "tests/*.test.ts",
+    "tests/*.test.tsx"
+  ],
+  "non_code_error_patterns": [
+    {
+      "name": "plaid_auth_or_mfa",
+      "pattern": "(?i)(ITEM_LOGIN_REQUIRED|PENDING_EXPIRATION|USER_PERMISSION_REVOKED|INVALID_ACCESS_TOKEN|MFA|re-?link|INSTITUTION_DOWN)",
+      "reason": "Plaid institution login/MFA refresh requires human operator action."
+    },
+    {
+      "name": "cloudflare_or_auth_outage",
+      "pattern": "(?i)(HTTP 401|HTTP 403|HTTP 429|HTTP 50[0234]|AccessDenied|D1_ERROR|R2.*error|ECONNRESET|ETIMEDOUT|ENOTFOUND)",
+      "reason": "Cloudflare Access/D1/R2 permissions, rate-limit, or transient upstream outage."
+    }
+  ],
+  "verify_workflow": "check.yml",
+  "verify_required_jobs": [
+    "check"
+  ],
+  "deploy_adapter": "cloudflare-hook",
+  "cooldown_hours": 12,
+  "max_attempts_per_fingerprint": 1,
+  "prefer_distinct_reviewer_provider": true,
+  "repair_chain": [
+    "agy_remote",
+    "deepseek:deepseek-reasoner"
+  ],
+  "review_chain": [
+    "deepseek:deepseek-reasoner",
+    "agy_remote"
+  ]
+}
