@@ -3,6 +3,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      recovery_head_sha:
+        description: Optional recovery verification head SHA
+        required: false
+        type: string
+      recovery_incident_id:
+        description: Optional self-heal incident ID
+        required: false
+        type: string
+      recovery_workflow_run_id:
+        description: Optional triggering self-heal run ID
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
