@@ -7,6 +7,7 @@ import {
   type BalanceSnapshot,
 } from "../src/accounting/balances";
 import type { HistoricalValue } from "../src/accounting/history";
+import { replayCheckingHistory } from "../src/pta/checking-history";
 import { projectPta, type PtaSeed } from "../src/pta/project";
 import { runSync } from "../src/worker";
 import type { Dashboard, Detail } from "../src/ui/api";
@@ -268,6 +269,38 @@ describe("PTA-backed reports", () => {
     expect(
       corrected.historical.some((row) => row.method === "cash_replay"),
     ).toBe(false);
+  });
+
+  it("bridges an intraday checking anchor on a posting day without bridging unexplained mismatches", () => {
+    const anchors = [
+      { date: "2026-10-01", cents: 10000 },
+      // Intraday capture before a later same-day posting settled.
+      { date: "2026-10-02", cents: 12000 },
+      { date: "2026-10-04", cents: 12100 },
+    ];
+    const posted = [
+      { date: "2026-10-01", outflowCents: 0 },
+      { date: "2026-10-02", outflowCents: -2500 },
+      { date: "2026-10-03", outflowCents: 400 },
+    ];
+    expect(replayCheckingHistory(anchors, posted)).toEqual([
+      { date: "2026-10-02", cents: 12500 },
+      { date: "2026-10-03", cents: 12100 },
+    ]);
+    // A disagreeing anchor on a day with no posted activity must not be bridged.
+    expect(
+      replayCheckingHistory(
+        [
+          { date: "2026-10-01", cents: 10000 },
+          { date: "2026-10-02", cents: 9999 },
+          { date: "2026-10-04", cents: 9600 },
+        ],
+        [
+          { date: "2026-10-01", outflowCents: 0 },
+          { date: "2026-10-03", outflowCents: 400 },
+        ],
+      ),
+    ).toEqual([]);
   });
 
   it("retires the Plaid scheduled path before touching the legacy database", async () => {
