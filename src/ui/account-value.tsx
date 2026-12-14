@@ -1,5 +1,9 @@
 import { useId, useState } from "react";
 import type { BalancePoint, BalanceReport } from "../accounting/balances";
+import {
+  hasEstimatedBalance,
+  type HistoricalValue,
+} from "../accounting/history";
 import type { Account } from "../accounting/types";
 import { displayDate, money } from "./api";
 import { ValueChangeBreakdown } from "./value-change";
@@ -12,6 +16,13 @@ const timestamp = (value: string) =>
   }) + " PT";
 const amount = (value: number | null) =>
   value === null ? "Unavailable" : money(value);
+const historySources: Record<HistoricalValue["method"], string> = {
+  institution_export: "Institution export",
+  plaid_assets: "Plaid Assets",
+  reconstructed: "Reconstructed estimate",
+  pta_observation: "PTA balance snapshot",
+  cash_replay: "Replayed checking balance",
+};
 
 export function AccountValue({
   data,
@@ -40,15 +51,7 @@ export function AccountValue({
   };
   const source = (point: BalancePoint) =>
     point.historyMethods
-      ? point.historyMethods
-          .map((m) =>
-            m === "institution_export"
-              ? "Institution export"
-              : m === "reconstructed"
-                ? "Reconstructed estimate"
-                : "Plaid Assets",
-          )
-          .join(" + ")
+      ? point.historyMethods.map((method) => historySources[method]).join(" + ")
       : "Balance snapshot";
   const index = Math.min(
     selectedIndex ?? history.length - 1,
@@ -303,7 +306,7 @@ export function AccountValue({
               <div className="balance-selection" aria-live="polite">
                 <span>
                   {selected
-                    ? `${displayDate(selected.date)}${selected.historyMethods?.includes("reconstructed") ? " · Estimated" : selected.historyMethods ? " · Imported" : ""}`
+                    ? `${displayDate(selected.date)}${hasEstimatedBalance(selected.historyMethods) ? " · Estimated" : selected.historyMethods ? " · Imported" : ""}`
                     : "Choose a date"}
                 </span>
                 <strong>{selected ? amount(value(selected)) : ""}</strong>
@@ -338,8 +341,8 @@ export function AccountValue({
           <p className="balance-method">
             {net ? "Net worth" : "Account value"} for these two accounts only.
             {net ? " Brokerage values include borrowing." : ""} Changes include
-            market movements and money entering or leaving; they are not
-            investment returns. Gaps have no recorded balance.
+            market movements and money entering or leaving. A plotted total
+            requires both account values for the date.
             {history.some((p) => p.historyMethods?.includes("reconstructed")) &&
               " Reconstructed daily estimates assume same-day settlement. Reported balances take precedence."}
           </p>
@@ -357,6 +360,13 @@ export function AccountValue({
                 account values already include cash and debit balances. Plaid
                 Assets supplies calculated checking history where an export is
                 unavailable.
+              </p>
+            )}
+            {history.some((p) => p.historyMethods?.includes("cash_replay")) && (
+              <p className="help">
+                Checking gaps use posted transactions that reconcile to saved
+                balances. The cash value stays the same on days without
+                postings.
               </p>
             )}
             {history.some((p) =>

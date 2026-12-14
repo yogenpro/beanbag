@@ -1,6 +1,7 @@
 import type { BalancePoint } from "./balances";
 import { transactionCoverage } from "./coverage";
 import { assertPeriod, type Period } from "./dates";
+import { hasEstimatedBalance } from "./history";
 import { sumCents } from "./money";
 import { report } from "./report";
 import {
@@ -86,7 +87,7 @@ export function accountValueChange(
     partialPeriod:
       flowPeriod.start !== period.start || closing.date !== period.end,
     estimatedBalances: [opening, closing].some((p) =>
-      p.historyMethods?.includes("reconstructed"),
+      hasEstimatedBalance(p.historyMethods),
     ),
   });
   // A balance curve alone cannot establish that an unexplained deposit was a gain.
@@ -134,7 +135,7 @@ export function accountValueChange(
       usable.map((p) => ({
         date: p.date,
         valueCents: p.netWorthCents!,
-        reconstructed: p.historyMethods?.includes("reconstructed"),
+        reconstructed: hasEstimatedBalance(p.historyMethods),
       })),
       records
         .filter((e) => e.status === "confirmed" && flowKinds.has(e.kind))

@@ -120,8 +120,10 @@ History combines saved observations with private daily account-value exports and
 Plaid Assets checking history. Export dates are preserved as supplied; collection
 time stays separate. Already-net brokerage values are used directly, so borrowing
 is not deducted twice. Institution exports take precedence over calculated Assets
-history for the same account/date. A total requires both selected accounts on the
-same date; missing values are not filled with zero. Older brokerage gaps can use
+history for the same account/date. PTA checking gaps can be filled from posted
+transactions between two reported balances that reconcile. Cash stays unchanged
+on days without postings. A total requires both selected accounts on the same
+date. Older brokerage gaps can use
 explicitly labelled daily estimates reconstructed from complete activity and
 historical closes under a same-day settlement convention. Reported balances
 take precedence. Changes
